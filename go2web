@@ -104,10 +104,24 @@ def get_location(headers):
 
 def handle_url(url):
     scheme, host, path = parse_url(url)
+    current_url = url
 
-    headers, body = make_request(host, path, scheme)
-    if headers is None:
-        exit(1)
+    max_redirects = 5
+    for _ in range(max_redirects):
+        headers, body = make_request(host, path, scheme)
+        if headers is None:
+            exit(1)
+        status = get_status_code(headers)
+        if status in (301, 302, 303, 307, 308):
+            location = get_location(headers)
+            if location is None:
+                print("Redirect with no Location header")
+                exit(1)
+            print(f"Redirecting to: {location}")
+            scheme, host, path = parse_url(location)
+            current_url = location
+        else:
+            break
 
     if "transfer-encoding: chunked" in headers.lower():
         body = decode_chunked(body)
