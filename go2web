@@ -35,7 +35,7 @@ def make_request(host, path, scheme="http"):
         f"GET {path} HTTP/1.1\r\n"
         f"Host: {host}\r\n"
         f"User-Agent: Mozilla/5.0 (compatible; go2web/1.0)\r\n"
-        f"Accept: text/html\r\n"
+        f"Accept: application/json, text/html\r\n"
         f"Connection: close\r\n\r\n"
     )
     s.sendall(request.encode())
@@ -146,7 +146,7 @@ def handle_url(url):
     headers, body = get_from_cache(current_url)
     if headers is not None:
         print("(from cache)")
-        print(strip_html(body))
+        print(format_body(headers, body))
     else:
         max_redirects = 5
         for _ in range(max_redirects):
@@ -169,7 +169,26 @@ def handle_url(url):
             body = decode_chunked(body)
 
         save_to_cache(current_url, headers, body)
-        print(strip_html(body))
+        print(format_body(headers, body))
+
+
+def get_content_type(headers):
+    for line in headers.split("\r\n"):
+        if line.lower().startswith("content-type:"):
+            return line.split(": ", 1)[1].strip()
+    return "text/html"
+
+
+def format_body(headers, body):
+    content_type = get_content_type(headers)
+    if "application/json" in content_type:
+        try:
+            parsed = json.loads(body)
+            return json.dumps(parsed, indent=2)
+        except json.JSONDecodeError:
+            return body
+    else:
+        return strip_html(body)
 
 
 def build_search_url(search_term):
