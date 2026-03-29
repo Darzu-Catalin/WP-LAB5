@@ -1,0 +1,6 @@
+cache.json
+__pycache__/
+*.py[cod]
+.DS_Store
+go2web.py
+debug_test.py
