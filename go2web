@@ -1,6 +1,119 @@
 #!/usr/bin/env python3
 
 import argparse
+import socket
+import ssl
+import urllib.parse
+from bs4 import BeautifulSoup
+
+
+def make_request(host, path, scheme="http"):
+    is_https = scheme == "https"
+    port = 443 if is_https else 80
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(10)
+
+    try:
+        s.connect((host, port))
+        if is_https:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            s = context.wrap_socket(s, server_hostname=host)
+    except (socket.timeout, ConnectionRefusedError, socket.gaierror) as e:
+        print(f"Error: Could not connect to {host} - {e}")
+        return None, None
+
+    request = (
+        f"GET {path} HTTP/1.1\r\n"
+        f"Host: {host}\r\n"
+        f"User-Agent: Mozilla/5.0 (compatible; go2web/1.0)\r\n"
+        f"Accept: text/html\r\n"
+        f"Connection: close\r\n\r\n"
+    )
+    s.sendall(request.encode())
+
+    response = b""
+    while True:
+        try:
+            chunk = s.recv(8192)
+            if not chunk:
+                break
+            response += chunk
+        except socket.timeout:
+            break
+
+    s.close()
+    response = response.decode("utf-8", errors="replace")
+
+    if "\r\n\r\n" not in response:
+        return None, None
+    headers, body = response.split("\r\n\r\n", 1)
+    return headers, body
+
+
+def parse_url(url):
+    if "://" not in url:
+        url = "http://" + url
+    parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme
+    host = parsed.netloc
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    return scheme, host, path
+
+
+def decode_chunked(body):
+    result = ""
+    while body:
+        if "\r\n" not in body:
+            break
+        size_str, body = body.split("\r\n", 1)
+        size_str = size_str.strip()
+        if not size_str:
+            continue
+        try:
+            size = int(size_str, 16)
+        except ValueError:
+            break
+        if size == 0:
+            break
+        result += body[:size]
+        body = body[size + 2:]
+    return result
+
+
+def strip_html(html):
+    soup = BeautifulSoup(html, "html.parser")
+    return soup.get_text(separator="\n", strip=True)
+
+
+def get_status_code(headers):
+    first_line = headers.split("\r\n")[0]
+    return int(first_line.split(" ")[1])
+
+
+def get_location(headers):
+    for line in headers.split("\r\n"):
+        if line.lower().startswith("location:"):
+            return line.split(": ", 1)[1].strip()
+    return None
+
+
+def handle_url(url):
+    scheme, host, path = parse_url(url)
+
+    headers, body = make_request(host, path, scheme)
+    if headers is None:
+        exit(1)
+
+    if "transfer-encoding: chunked" in headers.lower():
+        body = decode_chunked(body)
+
+    print(strip_html(body))
+
 
 HELP = """\
 go2web - HTTP over raw TCP sockets
@@ -25,6 +138,10 @@ def main():
 
     if args.help or (not args.u and not args.s):
         print(HELP)
+        return
+
+    if args.u:
+        handle_url(args.u)
 
 
 if __name__ == "__main__":
