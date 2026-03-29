@@ -115,6 +115,55 @@ def handle_url(url):
     print(strip_html(body))
 
 
+def build_search_url(search_term):
+    query = "+".join(search_term)
+    return "html.duckduckgo.com", f"/html/?q={query}"
+
+
+def parse_search_results(html):
+    soup = BeautifulSoup(html, "html.parser")
+    results = []
+
+    for result in soup.find_all("a", class_="result__a"):
+        title = result.get_text()
+        href = result.get("href", "")
+        parsed = urllib.parse.urlparse(href)
+        params = urllib.parse.parse_qs(parsed.query)
+        url = params.get("uddg", ["No URL"])[0]
+        results.append((title, url))
+
+    return results[:10]
+
+
+def handle_search(term):
+    host, path = build_search_url(term)
+    headers, body = make_request(host, path, "https")
+    if headers is None:
+        exit(1)
+    if "transfer-encoding: chunked" in headers.lower():
+        body = decode_chunked(body)
+    results = parse_search_results(body)
+
+    if not results:
+        print("No results found.")
+        return
+
+    for i, (title, url) in enumerate(results, 1):
+        print(f"{i}. {title}")
+        print(f"   {url}")
+        print()
+
+    try:
+        choice = input("Enter a number to open a result (or Enter to quit): ").strip()
+        if choice.isdigit():
+            idx = int(choice) - 1
+            if 0 <= idx < len(results):
+                print()
+                handle_url(results[idx][1])
+    except (EOFError, KeyboardInterrupt):
+        print()
+
+
 HELP = """\
 go2web - HTTP over raw TCP sockets
 
@@ -142,6 +191,9 @@ def main():
 
     if args.u:
         handle_url(args.u)
+
+    if args.s:
+        handle_search(args.s)
 
 
 if __name__ == "__main__":
